@@ -898,6 +898,9 @@ namespace HorusVis.Data.Migrations.Migrations
                     b.Property<string>("BlockedNote")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 

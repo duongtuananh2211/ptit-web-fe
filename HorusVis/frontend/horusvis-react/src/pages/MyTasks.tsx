@@ -1,10 +1,29 @@
 import React, { useEffect, useState } from "react";
+import SubtaskPanel from "../components/SubtaskPanel";
 import TaskListItem from "../components/TaskListItem";
 import {
   myTasksService,
   type MyTaskListItem,
 } from "../services/myTasksService";
 import { projectsService } from "../services/projectsService";
+import { sprintsService, type Sprint } from "../services/sprintsService";
+
+const STATUS_TABS = [
+  { value: "ToDo", label: "To Do" },
+  { value: "Working", label: "Working" },
+  { value: "Stuck", label: "Stuck" },
+  { value: "Done", label: "Done" },
+];
+
+// The sprint running today, otherwise the latest one that has already started.
+const pickDefaultSprint = (sprints: Sprint[]): Sprint | undefined => {
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    sprints.find((sprint) => sprint.isCurrent) ??
+    [...sprints].reverse().find((sprint) => sprint.startDate <= today) ??
+    sprints[0]
+  );
+};
 
 type EditTaskForm = {
   title: string;
@@ -19,7 +38,7 @@ type EditTaskForm = {
 const INITIAL_EDIT_TASK_FORM: EditTaskForm = {
   title: "",
   description: "",
-  status: "Todo",
+  status: "ToDo",
   priority: "Low",
   blockedNote: "",
   startDate: "",
@@ -28,6 +47,9 @@ const INITIAL_EDIT_TASK_FORM: EditTaskForm = {
 
 const MyTasks: React.FC = () => {
   const [tasks, setTasks] = useState<MyTaskListItem[]>([]);
+  const [sprints, setSprints] = useState<Sprint[]>([]);
+  const [sprintId, setSprintId] = useState("");
+  const [activeTab, setActiveTab] = useState(STATUS_TABS[0].value);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<MyTaskListItem | null>(null);
@@ -50,13 +72,52 @@ const MyTasks: React.FC = () => {
     dueDate: task.dueDate ?? "",
   });
 
-  const refreshTodoTasks = async () => {
-    const todoTasks = await myTasksService.getMyBoard();
-    setTasks(todoTasks);
-    return todoTasks;
+  const refreshTasks = async () => {
+    const boardTasks = await myTasksService.getMyBoard(sprintId);
+    setTasks(boardTasks);
+    return boardTasks;
+  };
+
+  // Subtask edits change the task's progress, so reload it behind the open dialog.
+  const handleSubtasksChanged = async () => {
+    try {
+      const boardTasks = await refreshTasks();
+      setSelectedTask(
+        (current) =>
+          current && (boardTasks.find((task) => task.id === current.id) ?? current),
+      );
+    } catch {
+      setMarkDoneError("Subtask saved, but the task list could not be reloaded.");
+    }
   };
 
   useEffect(() => {
+    let isMounted = true;
+
+    sprintsService
+      .listSprints()
+      .then((list) => {
+        if (!isMounted) return;
+        const initial = pickDefaultSprint(list);
+        setSprints(list);
+        setSprintId(initial?.id ?? "");
+        if (!initial) setIsLoading(false);
+      })
+      .catch((loadError: unknown) => {
+        if (!isMounted) return;
+        setError(
+          loadError instanceof Error ? loadError.message : "Failed to load sprints.",
+        );
+        setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sprintId) return;
     let isMounted = true;
 
     const loadTasks = async () => {
@@ -64,9 +125,9 @@ const MyTasks: React.FC = () => {
       setError(null);
 
       try {
-        const todoTasks = await refreshTodoTasks();
+        const boardTasks = await myTasksService.getMyBoard(sprintId);
         if (isMounted) {
-          setTasks(todoTasks);
+          setTasks(boardTasks);
         }
       } catch (loadError) {
         if (isMounted) {
@@ -88,7 +149,7 @@ const MyTasks: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [sprintId]);
 
   const openEditTaskModal = (task: MyTaskListItem) => {
     setEditingTask(task);
@@ -112,14 +173,14 @@ const MyTasks: React.FC = () => {
         description: selectedTask.description,
         status: "Done",
         priority: selectedTask.priority,
-        assigneeUserId: "",
+        assigneeUserId: selectedTask.assigneeUserId,
         blockedNote: selectedTask.blockedNote ?? "",
         planEstimate: "",
         startDate: selectedTask.startDate ?? "",
         dueDate: selectedTask.dueDate ?? "",
       });
 
-      await refreshTodoTasks();
+      await refreshTasks();
       setSelectedTask(null);
     } catch (updateError) {
       setMarkDoneError(
@@ -149,17 +210,17 @@ const MyTasks: React.FC = () => {
         description: editTaskForm.description,
         status: editTaskForm.status,
         priority: editTaskForm.priority,
-        assigneeUserId: "",
+        assigneeUserId: editingTask.assigneeUserId,
         blockedNote: editTaskForm.blockedNote,
         planEstimate: "",
         startDate: editTaskForm.startDate,
         dueDate: editTaskForm.dueDate,
       });
 
-      const todoTasks = await refreshTodoTasks();
+      const boardTasks = await refreshTasks();
 
       const updatedTask =
-        todoTasks.find((task) => task.id === editingTask.id) ?? null;
+        boardTasks.find((task) => task.id === editingTask.id) ?? null;
       setEditingTask(updatedTask);
       setSelectedTask(updatedTask);
       setEditingTask(null);
@@ -175,6 +236,9 @@ const MyTasks: React.FC = () => {
     }
   };
 
+  const visibleTasks = tasks.filter((task) => task.status === activeTab);
+  const activeLabel = STATUS_TABS.find((tab) => tab.value === activeTab)?.label;
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -187,24 +251,59 @@ const MyTasks: React.FC = () => {
             Track your active contributions and upcoming deadlines.
           </p>
         </div>
+        <label className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+          Sprint
+          <select
+            className="rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm font-medium"
+            value={sprintId}
+            onChange={(event) => setSprintId(event.target.value)}
+          >
+            {sprints.map((sprint) => (
+              <option key={sprint.id} value={sprint.id}>
+                {sprint.sprintCode} ({sprint.startDate} – {sprint.endDate})
+                {sprint.isCurrent ? " — Current" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {/* Status tabs */}
+      <div role="tablist" className="flex gap-2 border-b border-outline-variant">
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.value}
+            onClick={() => setActiveTab(tab.value)}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === tab.value
+                ? "border-primary text-primary"
+                : "border-transparent text-on-surface-variant hover:text-on-surface"
+            }`}
+          >
+            {tab.label} ({tasks.filter((task) => task.status === tab.value).length})
+          </button>
+        ))}
       </div>
 
       {/* Task List */}
       {isLoading ? (
         <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">
-          Loading your todo tasks...
+          Loading your tasks...
         </div>
       ) : error ? (
         <div className="rounded-2xl border border-tertiary/20 bg-tertiary-container p-6 text-sm text-on-tertiary-container">
           {error}
         </div>
-      ) : tasks.length === 0 ? (
+      ) : visibleTasks.length === 0 ? (
         <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">
-          No todo tasks found.
+          No {activeLabel} tasks in this sprint.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {tasks.map((task) => (
+          {visibleTasks.map((task) => (
             <TaskListItem
               key={task.id}
               task={task}
@@ -220,7 +319,7 @@ const MyTasks: React.FC = () => {
           onClick={() => setSelectedTask(null)}
         >
           <div
-            className="w-full max-w-2xl rounded-3xl border border-outline-variant bg-surface p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-outline-variant bg-surface p-6 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
@@ -244,17 +343,19 @@ const MyTasks: React.FC = () => {
 
             <div className="mt-4 flex justify-end">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleMarkTaskDone}
-                  disabled={markDoneSubmitting}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#28A745] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    task_alt
-                  </span>
-                  {markDoneSubmitting ? "Marking..." : "Mark as Done"}
-                </button>
+                {selectedTask.status !== "Done" && (
+                  <button
+                    type="button"
+                    onClick={handleMarkTaskDone}
+                    disabled={markDoneSubmitting}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#28A745] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      task_alt
+                    </span>
+                    {markDoneSubmitting ? "Marking..." : "Mark as Done"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openEditTaskModal(selectedTask)}
@@ -349,6 +450,12 @@ const MyTasks: React.FC = () => {
                   </p>
                 </div>
               )}
+
+              <SubtaskPanel
+                key={selectedTask.id}
+                taskId={selectedTask.id}
+                onChanged={handleSubtasksChanged}
+              />
             </div>
           </div>
         </div>
@@ -431,7 +538,7 @@ const MyTasks: React.FC = () => {
                   }
                   className="w-full rounded-2xl border border-outline-variant bg-surface-container-low px-4 py-3 text-sm text-on-surface outline-none transition-colors focus:border-primary"
                 >
-                  <option value="Todo">To Do</option>
+                  <option value="ToDo">To Do</option>
                   <option value="Working">Working</option>
                   <option value="Stuck">Stuck</option>
                   <option value="Done">Done</option>

@@ -16,26 +16,37 @@ public sealed class MyTasksController(IMyTasksService myTasksService) : Controll
     /// Get my board with tasks grouped by status (To Do, Working, Stuck, Done)
     /// </summary>
     [HttpGet("board")]
-    public async Task<ActionResult<MyBoardResponse>> GetMyBoard(CancellationToken ct)
+    public async Task<ActionResult<MyBoardResponse>> GetMyBoard([FromQuery] Guid? sprintId, CancellationToken ct)
     {
         var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         if (!Guid.TryParse(userId, out var userIdGuid))
             return Unauthorized();
 
         var (todoTasks, workingTasks, stuckTasks, doneTasks) = 
-            await myTasksService.GetMyBoardAsync(userIdGuid, ct);
+            await myTasksService.GetMyBoardAsync(userIdGuid, ct, sprintId);
+
+        var assigneeIds = await myTasksService.GetPrimaryAssigneeIdsAsync(
+            [.. todoTasks.Concat(workingTasks).Concat(stuckTasks).Concat(doneTasks).Select(t => t.Id)], ct);
+        TaskResponse Map(WorkTask task) => MapToResponse(task) with
+        {
+            AssigneeUserId = assigneeIds.TryGetValue(task.Id, out var assigneeId) ? assigneeId : null,
+            ProjectName = task.Project?.ProjectName,
+            FeatureArea = task.FeatureArea is { } area
+                ? new FeatureAreaResponse(area.Id, area.AreaCode, area.AreaName, area.ColorHex)
+                : null,
+        };
 
         var response = new MyBoardResponse(
-            todoTasks.ConvertAll(MapToResponse),
-            workingTasks.ConvertAll(MapToResponse),
-            stuckTasks.ConvertAll(MapToResponse),
-            doneTasks.ConvertAll(MapToResponse)
+            todoTasks.ConvertAll(Map),
+            workingTasks.ConvertAll(Map),
+            stuckTasks.ConvertAll(Map),
+            doneTasks.ConvertAll(Map)
         );
 
         return Ok(response);
     }
 
-    private static TaskResponse MapToResponse(HorusVis.Data.Horusvis.Entities.WorkTask task) => new(
+    private static TaskResponse MapToResponse(WorkTask task) => new(
         task.Id,
         task.ProjectId,
         task.Title,

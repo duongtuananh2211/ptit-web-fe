@@ -1,11 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { reportsService, type ReportsData } from '../services/reportsService';
+import { reportsService, type ReportProject, type ReportsData } from '../services/reportsService';
 import StatCard from '../components/StatCard';
 import BugDensityChart from '../components/BugDensityChart';
 import TeamPerformanceChart from '../components/TeamPerformanceChart';
 import CriticalIssueItem from '../components/CriticalIssueItem';
 
+// Rising bug counts and close times are bad news; rising velocity is good news.
+const trendProps = (change: number | null, higherIsBetter: boolean, days: number) => {
+  if (change === null) return {};
+  const rounded = Math.round(change);
+  return {
+    trend: `${rounded > 0 ? '+' : ''}${rounded}% vs prev ${days}d`,
+    trendIcon: rounded === 0 ? 'trending_flat' : rounded > 0 ? 'trending_up' : 'trending_down',
+    trendColor: rounded === 0 ? 'text-secondary' : (rounded > 0) === higherIsBetter ? 'text-[#248a68]' : 'text-error',
+  };
+};
+
 const Reports: React.FC = () => {
+  const [projects, setProjects] = useState<ReportProject[]>([]);
+  const [projectId, setProjectId] = useState('');
+  const [days, setDays] = useState(30);
   const [reports, setReports] = useState<ReportsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -14,10 +28,24 @@ const Reports: React.FC = () => {
 
   useEffect(() => {
     let active = true;
+    reportsService.listProjects()
+      .then((data) => {
+        if (active) setProjects(data);
+      })
+      .catch(() => {
+        // The filter is optional: the report for all projects still loads without it.
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
 
-    reportsService.getReports()
+    reportsService.getReports(projectId || undefined, days)
       .then((data) => {
         if (active) setReports(data);
       })
@@ -33,13 +61,13 @@ const Reports: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, projectId, days]);
 
   const handleExport = async () => {
     setExporting(true);
     setError(null);
     try {
-      const { blob, fileName } = await reportsService.exportCsv();
+      const { blob, fileName } = await reportsService.exportCsv(projectId || undefined, days);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -82,6 +110,17 @@ const Reports: React.FC = () => {
           <p className="text-on-surface-variant mt-1">Real-time performance monitoring and bug distribution.</p>
         </div>
         <div className="flex gap-3">
+          <select
+            aria-label="Filter by project"
+            className="px-3 py-2 border border-outline-variant rounded-md text-sm font-medium bg-surface-container-lowest"
+            value={projectId}
+            onChange={(event) => setProjectId(event.target.value)}
+          >
+            <option value="">All projects</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>{project.projectName}</option>
+            ))}
+          </select>
           <button
             className="px-4 py-2 border border-outline-variant rounded-md text-sm font-medium hover:bg-surface-container-low transition-colors disabled:opacity-50"
             onClick={handleExport}
@@ -105,20 +144,24 @@ const Reports: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <StatCard 
           label="Total Active Bugs" 
+          {...trendProps(reports.dashboard.totalActiveBugsTrend, false, days)} 
           value={reports.dashboard.totalActiveBugs} 
         />
         <StatCard 
           label="Avg Time to Close" 
+          {...trendProps(reports.dashboard.avgTimeToCloseTrend, false, days)} 
           value={reports.dashboard.avgTimeToCloseHours == null
             ? 'N/A'
             : `${(reports.dashboard.avgTimeToCloseHours / 24).toFixed(1)}d`} 
         />
         <StatCard 
           label="Task Velocity" 
+          {...trendProps(reports.dashboard.taskVelocityTrend, true, days)} 
           value={`${reports.dashboard.taskVelocityPoints} pts`} 
         />
         <StatCard 
-          label="Critical Priority" 
+          label="Open Critical-Priority Bugs" 
+          {...trendProps(reports.dashboard.criticalPriorityTrend, false, days)} 
           value={reports.dashboard.criticalPriorityCount} 
         />
       </div>
@@ -126,7 +169,12 @@ const Reports: React.FC = () => {
       {/* Detailed Visualizations */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
         <BugDensityChart bugs={reports.bugDensity} />
-        <TeamPerformanceChart performance={reports.teamPerformance} maxPoints={maxPoints} />
+        <TeamPerformanceChart
+          performance={reports.teamPerformance}
+          maxPoints={maxPoints}
+          days={days}
+          onDaysChange={setDays}
+        />
       </div>
 
       {/* Critical Issues */}

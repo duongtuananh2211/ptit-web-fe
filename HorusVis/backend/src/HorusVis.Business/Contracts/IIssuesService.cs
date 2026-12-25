@@ -27,5 +27,5 @@ public interface IIssuesService
     /// <summary>
     /// Get next available issue code for a project
     /// </summary>
-    Task<string> GetNextIssueCodeAsync(Guid projectId, CancellationToken ct = default);
+    Task<string> GetNextIssueCodeAsync(CancellationToken ct = default);
 }

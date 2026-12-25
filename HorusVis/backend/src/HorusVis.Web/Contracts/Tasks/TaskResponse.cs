@@ -15,5 +15,7 @@ public sealed record TaskResponse(
     Guid CreatedByUserId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    FeatureAreaResponse? FeatureArea = null
+    FeatureAreaResponse? FeatureArea = null,
+    Guid? AssigneeUserId = null,
+    string? ProjectName = null
 );

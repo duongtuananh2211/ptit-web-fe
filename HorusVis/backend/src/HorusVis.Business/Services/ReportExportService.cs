@@ -46,7 +46,9 @@ public sealed class ReportExportService : IReportExportService
             sb.AppendLine($"CriticalIssues,{EscapeCsv(item.IssueCode)},{EscapeCsv(item.Title)},{item.Priority},{item.Severity},{item.Status},{EscapeCsv(item.AssigneeName ?? "")},{item.OpenedAt:O}");
         }
 
-        return Task.FromResult(Encoding.UTF8.GetBytes(sb.ToString()));
+        // The byte order mark tells Excel the file is UTF-8, so Vietnamese names display correctly.
+        byte[] bytes = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(sb.ToString())];
+        return Task.FromResult(bytes);
     }
 
     private static string EscapeCsv(string value)

@@ -28,13 +28,17 @@ interface RawTaskResponse {
   DueDate?: string | null;
   status?: string;
   Status?: string;
+  assigneeUserId?: string | null;
+  projectName?: string | null;
   featureArea?: RawFeatureArea | null;
   FeatureArea?: RawFeatureArea | null;
 }
 
 interface RawMyBoardResponse {
   todoTasks?: RawTaskResponse[];
-  TodoTasks?: RawTaskResponse[];
+  workingTasks?: RawTaskResponse[];
+  stuckTasks?: RawTaskResponse[];
+  doneTasks?: RawTaskResponse[];
 }
 
 export interface MyTaskListItem {
@@ -45,6 +49,7 @@ export interface MyTaskListItem {
   progressPercent?: number;
   blockedNote?: string;
   status: string;
+  assigneeUserId: string;
   contextLabel: string;
   dueLabel: string;
   startDate?: string;
@@ -95,8 +100,12 @@ const normalizeTask = (task: RawTaskResponse): MyTaskListItem => {
     description: task.description ?? task.Description ?? "",
     progressPercent: task.progressPercent ?? task.ProgressPercent ?? undefined,
     blockedNote: task.blockedNote ?? task.BlockedNote ?? undefined,
-    status: task.status ?? task.Status ?? "Todo",
-    contextLabel: featureArea?.areaName ?? featureArea?.AreaName ?? "Todo task",
+    status: task.status ?? task.Status ?? "ToDo",
+    assigneeUserId: task.assigneeUserId ?? "",
+    contextLabel:
+      [task.projectName, featureArea?.areaName ?? featureArea?.AreaName]
+        .filter(Boolean)
+        .join(" · ") || "Task",
     dueLabel:
       formatTaskDate(
         task.dueDate ?? task.DueDate ?? task.startDate ?? task.StartDate,
@@ -107,24 +116,20 @@ const normalizeTask = (task: RawTaskResponse): MyTaskListItem => {
   };
 };
 
-const parseTodoTasks = (payload: unknown): RawTaskResponse[] => {
-  if (payload && typeof payload === "object") {
-    const response = payload as RawMyBoardResponse;
-    if (Array.isArray(response.todoTasks)) {
-      return response.todoTasks;
-    }
-
-    if (Array.isArray(response.TodoTasks)) {
-      return response.TodoTasks;
-    }
-  }
-
-  return [];
+const parseBoardTasks = (payload: unknown): RawTaskResponse[] => {
+  const board = (payload ?? {}) as RawMyBoardResponse;
+  return [
+    ...(board.todoTasks ?? []),
+    ...(board.workingTasks ?? []),
+    ...(board.stuckTasks ?? []),
+    ...(board.doneTasks ?? []),
+  ];
 };
 
 export const myTasksService = {
-  async getMyBoard(): Promise<MyTaskListItem[]> {
-    const response = await fetch(`${API_BASE_URL}/api/my-tasks/board`, {
+  async getMyBoard(sprintId: string): Promise<MyTaskListItem[]> {
+    const query = sprintId ? `?sprintId=${encodeURIComponent(sprintId)}` : "";
+    const response = await fetch(`${API_BASE_URL}/api/my-tasks/board${query}`, {
       method: "GET",
       headers: getAuthHeaders(),
     });
@@ -139,7 +144,7 @@ export const myTasksService = {
     }
 
     const payload = await response.json().catch(() => ({}));
-    return parseTodoTasks(payload).map(normalizeTask);
+    return parseBoardTasks(payload).map(normalizeTask);
   },
 };
 

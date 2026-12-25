@@ -7,5 +7,6 @@ public interface IRecommendationService
     IReadOnlyList<RecommendationItemDto> GetRecommendations(
         ReportDashboardDto dashboard,
         IReadOnlyList<BugDensityItemDto> bugDensity,
-        IReadOnlyList<CriticalIssueDto> criticalIssues);
+        IReadOnlyList<CriticalIssueDto> criticalIssues,
+        int days = 30);
 }

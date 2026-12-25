@@ -14,6 +14,7 @@ import {
 } from "../services/projectsService";
 import { authService } from "../services/authService";
 import { sprintsService, type Sprint } from "../services/sprintsService";
+import SubtaskPanel from "../components/SubtaskPanel";
 import TaskBoard from "../components/TaskBoard";
 import {
   createTaskSchema,
@@ -829,6 +830,20 @@ const ProjectDetail = () => {
                 </button>
               </div>
             </form>
+
+            {editingTask && (
+              <div className="mt-6 border-t border-outline-variant pt-4">
+                <SubtaskPanel
+                  key={editingTask.id}
+                  taskId={editingTask.id}
+                  onChanged={() => {
+                    if (projectId) {
+                      void loadBoardPreview(projectId, selectedSprintId);
+                    }
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
       )}

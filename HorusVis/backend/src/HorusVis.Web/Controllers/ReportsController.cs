@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using HorusVis.Business.Contracts;
 using HorusVis.Business.Models.Reports;
 using Microsoft.AspNetCore.Authorization;
@@ -13,11 +14,27 @@ public sealed class ReportsController(
     IRecommendationService recommendations,
     IReportExportService export) : ControllerBase
 {
+    /// <summary>Projects the caller can filter reports by.</summary>
+    [HttpGet("projects")]
+    public async Task<ActionResult<IReadOnlyList<ReportProjectDto>>> GetProjects(CancellationToken ct)
+    {
+        if (await ResolveScopeAsync(null, ct) is not { } scope)
+            return Forbid();
+
+        return Ok(await reports.GetProjectsAsync(scope, ct));
+    }
+
     [HttpGet("dashboard")]
     public async Task<ActionResult<ReportDashboardDto>> GetDashboard(
-        [FromQuery] Guid? projectId, CancellationToken ct)
+        [FromQuery] Guid? projectId, [FromQuery] int days = 30, CancellationToken ct = default)
     {
-        var result = await reports.GetDashboardAsync(projectId, ct);
+        if (days < 1 || days > 365)
+            return ValidationProblem("days must be between 1 and 365.");
+
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var result = await reports.GetDashboardAsync(scope, days, ct);
         return Ok(result);
     }
 
@@ -28,7 +45,10 @@ public sealed class ReportsController(
         if (days < 1 || days > 365)
             return ValidationProblem("days must be between 1 and 365.");
 
-        var result = await reports.GetBugDensityAsync(projectId, days, ct);
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var result = await reports.GetBugDensityAsync(scope, days, ct);
         return Ok(result);
     }
 
@@ -39,7 +59,10 @@ public sealed class ReportsController(
         if (days < 1 || days > 365)
             return ValidationProblem("days must be between 1 and 365.");
 
-        var result = await reports.GetTeamPerformanceAsync(projectId, days, ct);
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var result = await reports.GetTeamPerformanceAsync(scope, days, ct);
         return Ok(result);
     }
 
@@ -50,35 +73,67 @@ public sealed class ReportsController(
         if (topN < 1 || topN > 50)
             return ValidationProblem("topN must be between 1 and 50.");
 
-        var result = await reports.GetCriticalIssuesAsync(projectId, topN, ct);
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var result = await reports.GetCriticalIssuesAsync(scope, topN, ct);
         return Ok(result);
     }
 
     [HttpGet("recommendations")]
     public async Task<ActionResult<IReadOnlyList<RecommendationItemDto>>> GetRecommendations(
-        [FromQuery] Guid? projectId, CancellationToken ct)
+        [FromQuery] Guid? projectId, [FromQuery] int days = 30, CancellationToken ct = default)
     {
-        var dashboard      = await reports.GetDashboardAsync(projectId, ct);
-        var bugDensity     = await reports.GetBugDensityAsync(projectId, 30, ct);
-        var criticalIssues = await reports.GetCriticalIssuesAsync(projectId, 50, ct);
-        var result         = recommendations.GetRecommendations(dashboard, bugDensity, criticalIssues);
+        if (days < 1 || days > 365)
+            return ValidationProblem("days must be between 1 and 365.");
+
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var dashboard      = await reports.GetDashboardAsync(scope, days, ct);
+        var bugDensity     = await reports.GetBugDensityAsync(scope, days, ct);
+        var criticalIssues = await reports.GetCriticalIssuesAsync(scope, 50, ct);
+        var result         = recommendations.GetRecommendations(dashboard, bugDensity, criticalIssues, days);
         return Ok(result);
     }
 
     [HttpPost("export")]
     public async Task<IActionResult> Export(
-        [FromQuery] string format = "csv", [FromQuery] Guid? projectId = null, CancellationToken ct = default)
+        [FromQuery] string format = "csv", [FromQuery] Guid? projectId = null,
+        [FromQuery] int days = 30, CancellationToken ct = default)
     {
         if (!string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
             return ValidationProblem("Only format=csv is supported.");
 
-        var dashboard      = await reports.GetDashboardAsync(projectId, ct);
-        var bugDensity     = await reports.GetBugDensityAsync(projectId, 30, ct);
-        var teamPerf       = await reports.GetTeamPerformanceAsync(projectId, 30, ct);
-        var criticalIssues = await reports.GetCriticalIssuesAsync(projectId, 50, ct);
+        if (days < 1 || days > 365)
+            return ValidationProblem("days must be between 1 and 365.");
+
+        if (await ResolveScopeAsync(projectId, ct) is not { } scope)
+            return Forbid();
+
+        var dashboard      = await reports.GetDashboardAsync(scope, days, ct);
+        var bugDensity     = await reports.GetBugDensityAsync(scope, days, ct);
+        var teamPerf       = await reports.GetTeamPerformanceAsync(scope, days, ct);
+        var criticalIssues = await reports.GetCriticalIssuesAsync(scope, 50, ct);
 
         var bytes    = await export.BuildCsvAsync(dashboard, bugDensity, teamPerf, criticalIssues, ct);
-        var fileName = $"report_{DateOnly.FromDateTime(DateTime.UtcNow)}.csv";
+        var fileName = FormattableString.Invariant($"report_{DateTime.UtcNow:yyyy-MM-dd}_{days}d.csv");
         return File(bytes, "text/csv", fileName);
+    }
+
+    // Null when the caller may not see the requested project.
+    private async Task<ReportScope?> ResolveScopeAsync(Guid? projectId, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var callerId))
+            return null;
+
+        try
+        {
+            return await reports.ResolveScopeAsync(projectId, callerId, User.IsInRole("admin"), ct);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }

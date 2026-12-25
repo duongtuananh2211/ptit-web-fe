@@ -8,10 +8,17 @@ namespace HorusVis.Business.Services;
 
 public sealed class TasksService(HorusVisDbContext dbContext) : ITasksService
 {
-    public async Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default)
+    public async Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default, Guid? sprintId = null)
     {
+        // "My" tasks are the ones assigned to me, plus ones I created that nobody has picked up yet.
+        var assignees = dbContext.Set<TaskAssignee>();
         var tasks = await dbContext.Set<WorkTask>()
-            .Where(t => t.CreatedByUserId == currentUserId)            .Include(t => t.FeatureArea)            .OrderByDescending(t => t.CreatedAt)
+            .Where(t => assignees.Any(a => a.TaskId == t.Id && a.UserId == currentUserId)
+                        || (t.CreatedByUserId == currentUserId && !assignees.Any(a => a.TaskId == t.Id)))
+            .Where(t => sprintId == null || t.SprintId == sprintId)
+            .Include(t => t.FeatureArea)
+            .Include(t => t.Project)
+            .OrderByDescending(t => t.CreatedAt)
             .ToListAsync(ct);
 
         var todoTasks = tasks.Where(t => t.Status == WorkTaskStatus.ToDo).ToList();
@@ -20,6 +27,15 @@ public sealed class TasksService(HorusVisDbContext dbContext) : ITasksService
         var doneTasks = tasks.Where(t => t.Status == WorkTaskStatus.Done).ToList();
 
         return (todoTasks, workingTasks, stuckTasks, doneTasks);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, Guid>> GetPrimaryAssigneeIdsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default)
+    {
+        var assignees = await dbContext.Set<TaskAssignee>()
+            .Where(a => taskIds.Contains(a.TaskId) && a.AssignmentType == AssignmentType.Primary)
+            .ToListAsync(ct);
+
+        return assignees.GroupBy(a => a.TaskId).ToDictionary(g => g.Key, g => g.First().UserId);
     }
 
     public async Task<WorkTask> CreateTaskAsync(
@@ -182,6 +198,8 @@ public sealed class TasksService(HorusVisDbContext dbContext) : ITasksService
         task.StartDate = startDate;
         task.DueDate = dueDate;
         task.UpdatedAt = DateTimeOffset.UtcNow;
+        // Keep the original completion date when an already Done task is edited.
+        task.CompletedAt = statusEnum == WorkTaskStatus.Done ? task.CompletedAt ?? task.UpdatedAt : null;
 
         var primaryAssignee = await dbContext.Set<TaskAssignee>()
             .FirstOrDefaultAsync(ta => ta.TaskId == taskId && ta.AssignmentType == AssignmentType.Primary, ct);
@@ -222,6 +240,9 @@ public sealed class TasksService(HorusVisDbContext dbContext) : ITasksService
 
     public async Task<List<Subtask>> GetTaskSubtasksAsync(Guid taskId, CancellationToken ct = default)
     {
+        if (!await dbContext.Set<WorkTask>().AnyAsync(t => t.Id == taskId, ct))
+            throw new KeyNotFoundException("Task not found");
+
         return await dbContext.Set<Subtask>()
             .Where(s => s.TaskId == taskId)
             .AsNoTracking()
@@ -288,6 +309,7 @@ public sealed class TasksService(HorusVisDbContext dbContext) : ITasksService
         {
             task.Status = WorkTaskStatus.Stuck;
             task.BlockedNote = "Blocked by critical open issue(s)";
+            task.CompletedAt = null;
             task.UpdatedAt = DateTimeOffset.UtcNow;
             dbContext.Set<WorkTask>().Update(task);
             await dbContext.SaveChangesAsync(ct);

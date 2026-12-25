@@ -25,7 +25,7 @@ public sealed class IssuesService(HorusVisDbContext dbContext) : IIssuesService
         if (!Enum.TryParse<WorkTaskPriority>(priority, true, out var priorityEnum))
             throw new InvalidOperationException($"Invalid priority: {priority}");
 
-        var issueCode = await GetNextIssueCodeAsync(projectId, ct);
+        var issueCode = await GetNextIssueCodeAsync(ct);
 
         var issue = new Issue
         {
@@ -128,22 +128,27 @@ public sealed class IssuesService(HorusVisDbContext dbContext) : IIssuesService
 
     public async Task<List<Subtask>> GetIssueSubtasksAsync(Guid issueId, CancellationToken ct = default)
     {
+        if (!await dbContext.Set<Issue>().AnyAsync(i => i.Id == issueId, ct))
+            throw new KeyNotFoundException("Issue not found");
+
         return await dbContext.Set<Subtask>()
             .Where(s => s.IssueId == issueId)
             .ToListAsync(ct);
     }
 
-    public async Task<string> GetNextIssueCodeAsync(Guid projectId, CancellationToken ct = default)
+    // IssueCode is unique across all projects, so the next number comes from the whole table.
+    // Compared numerically: as text, "ISS-999" would sort after "ISS-1000".
+    public async Task<string> GetNextIssueCodeAsync(CancellationToken ct = default)
     {
-        var lastIssue = await dbContext.Set<Issue>()
-            .Where(i => i.ProjectId == projectId)
-            .OrderByDescending(i => i.IssueCode)
-            .FirstOrDefaultAsync(ct);
+        var codes = await dbContext.Set<Issue>()
+            .Select(i => i.IssueCode)
+            .ToListAsync(ct);
 
-        if (lastIssue is null)
-            return "ISS-001";
+        var lastNumber = codes
+            .Select(code => int.TryParse(code.AsSpan(code.LastIndexOf('-') + 1), out var number) ? number : 0)
+            .DefaultIfEmpty(0)
+            .Max();
 
-        var lastNumber = int.Parse(lastIssue.IssueCode.Split('-')[1]);
         return $"ISS-{(lastNumber + 1):D3}";
     }
 }

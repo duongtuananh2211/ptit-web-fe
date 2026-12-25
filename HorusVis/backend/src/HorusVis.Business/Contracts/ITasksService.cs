@@ -7,7 +7,8 @@ public interface ITasksService
     /// <summary>
     /// Get my board with tasks grouped by status (To Do, Working, Stuck, Done)
     /// </summary>
-    Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default);
+    Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default, Guid? sprintId = null);
+    Task<IReadOnlyDictionary<Guid, Guid>> GetPrimaryAssigneeIdsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default);
 
     /// <summary>
     /// Create a new task

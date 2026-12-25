@@ -19,19 +19,38 @@ public sealed class SubtasksController(ISubtasksService subtasksService) : Contr
         [FromBody] UpdateSubtaskRequest request,
         CancellationToken ct)
     {
-        var subtask = await subtasksService.UpdateSubtaskAsync(
-            subtaskId,
-            request.Title,
-            request.Description,
-            request.State,
-            request.EstimateHours,
-            request.ToDoHours,
-            request.ActualHours,
-            request.OwnerUserId,
-            request.DueDate,
-            ct);
+        try
+        {
+            var subtask = await subtasksService.UpdateSubtaskAsync(
+                subtaskId,
+                request.Title,
+                request.Description,
+                request.State,
+                request.EstimateHours,
+                request.ToDoHours,
+                request.ActualHours,
+                request.OwnerUserId,
+                request.DueDate,
+                ct);
 
-        return Ok(MapSubtaskToResponse(subtask));
+            return Ok(MapSubtaskToResponse(subtask));
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
+    }
+
+    /// <summary>
+    /// Delete a subtask
+    /// </summary>
+    [HttpDelete("{subtaskId}")]
+    public async Task<IActionResult> DeleteSubtask([FromRoute] Guid subtaskId, CancellationToken ct)
+    {
+        try
+        {
+            await subtasksService.DeleteSubtaskAsync(subtaskId, ct);
+            return NoContent();
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
     }
 
     private static SubtaskResponse MapSubtaskToResponse(HorusVis.Data.Horusvis.Entities.Subtask subtask) => new(

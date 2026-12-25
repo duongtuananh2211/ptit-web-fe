@@ -20,6 +20,11 @@ public interface ISubtasksService
     Task<Subtask> UpdateSubtaskAsync(Guid subtaskId, string title, string? description, string state, decimal estimateHours, decimal toDoHours, decimal actualHours, Guid? ownerUserId = null, DateOnly? dueDate = null, CancellationToken ct = default);
 
     /// <summary>
+    /// Delete a subtask and recalculate its task's progress
+    /// </summary>
+    Task DeleteSubtaskAsync(Guid subtaskId, CancellationToken ct = default);
+
+    /// <summary>
     /// Get next available subtask code
     /// </summary>
     Task<string> GetNextSubtaskCodeAsync(CancellationToken ct = default);

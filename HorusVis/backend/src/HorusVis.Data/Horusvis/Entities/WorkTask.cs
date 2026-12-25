@@ -76,4 +76,7 @@ public class WorkTask
     public required DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? UpdatedAt { get; set; }
+
+    /// <summary>Set when Status becomes Done, cleared when it leaves Done. Used by reports.</summary>
+    public DateTimeOffset? CompletedAt { get; set; }
 }

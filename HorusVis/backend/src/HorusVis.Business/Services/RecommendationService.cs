@@ -8,7 +8,8 @@ public sealed class RecommendationService : IRecommendationService
     public IReadOnlyList<RecommendationItemDto> GetRecommendations(
         ReportDashboardDto dashboard,
         IReadOnlyList<BugDensityItemDto> bugDensity,
-        IReadOnlyList<CriticalIssueDto> criticalIssues)
+        IReadOnlyList<CriticalIssueDto> criticalIssues,
+        int days = 30)
     {
         var results = new List<RecommendationItemDto>();
 
@@ -40,13 +41,13 @@ public sealed class RecommendationService : IRecommendationService
                 $"{dashboard.CriticalPriorityCount} critical-priority bugs remain open."));
         }
 
-        // LOW_VELOCITY — fewer than 5 story points completed in last 30 days
+        // LOW_VELOCITY — fewer than 5 story points completed in the selected period
         if (dashboard.TaskVelocityPoints < 5)
         {
             results.Add(new RecommendationItemDto(
                 "LOW_VELOCITY",
                 "Task velocity is below threshold",
-                $"Only {dashboard.TaskVelocityPoints} points completed in the last 30 days."));
+                $"Only {dashboard.TaskVelocityPoints} points completed in the last {days} days."));
         }
 
         // UNASSIGNED_CRITICAL — any open Critical issue has no assignee

@@ -179,8 +179,13 @@ public sealed class TasksController(
         [FromRoute] Guid taskId,
         CancellationToken ct)
     {
-        var subtasks = await tasksService.GetTaskSubtasksAsync(taskId, ct);
-        return Ok(subtasks.ConvertAll(MapSubtaskToResponse));
+        try
+        {
+            var subtasks = await tasksService.GetTaskSubtasksAsync(taskId, ct);
+            return Ok(subtasks.ConvertAll(MapSubtaskToResponse));
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
     /// <summary>
@@ -192,17 +197,22 @@ public sealed class TasksController(
         [FromBody] CreateSubtaskRequest request,
         CancellationToken ct)
     {
-        var subtask = await subtasksService.CreateTaskSubtaskAsync(
-            taskId,
-            request.Title,
-            request.Description,
-            request.EstimateHours,
-            request.ToDoHours,
-            request.OwnerUserId,
-            request.DueDate,
-            ct);
+        try
+        {
+            var subtask = await subtasksService.CreateTaskSubtaskAsync(
+                taskId,
+                request.Title,
+                request.Description,
+                request.EstimateHours,
+                request.ToDoHours,
+                request.OwnerUserId,
+                request.DueDate,
+                ct);
 
-        return CreatedAtAction(nameof(GetTaskSubtasks), new { taskId = taskId }, MapSubtaskToResponse(subtask));
+            return CreatedAtAction(nameof(GetTaskSubtasks), new { taskId = taskId }, MapSubtaskToResponse(subtask));
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
     /// <summary>

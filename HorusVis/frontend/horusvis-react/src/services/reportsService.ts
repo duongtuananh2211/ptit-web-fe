@@ -46,6 +46,12 @@ export interface Recommendation {
   detail: string;
 }
 
+export interface ReportProject {
+  id: string;
+  projectKey: string;
+  projectName: string;
+}
+
 export interface ReportsData {
   dashboard: ReportDashboard;
   bugDensity: BugDensityItem[];
@@ -87,21 +93,23 @@ const getJson = async <T>(path: string): Promise<T> => {
 };
 
 export const reportsService = {
-  async getReports(projectId?: string): Promise<ReportsData> {
+  listProjects(): Promise<ReportProject[]> {
+    return getJson<ReportProject[]>("/api/reports/projects");
+  },
+
+  async getReports(projectId: string | undefined, days: number): Promise<ReportsData> {
     const project = projectId ? { projectId } : {};
-    const dashboardQuery = buildQuery(project);
-    const dailyQuery = buildQuery({ ...project, days: 30 });
-    const dashboardSuffix = dashboardQuery ? `?${dashboardQuery}` : "";
+    const periodQuery = buildQuery({ ...project, days });
 
     const [dashboard, bugDensity, teamPerformance, criticalIssues, recommendations] =
       await Promise.all([
-        getJson<ReportDashboard>(`/api/reports/dashboard${dashboardSuffix}`),
-        getJson<BugDensityItem[]>(`/api/reports/bug-density?${dailyQuery}`),
-        getJson<TeamPerformanceItem[]>(`/api/reports/team-performance?${dailyQuery}`),
+        getJson<ReportDashboard>(`/api/reports/dashboard?${periodQuery}`),
+        getJson<BugDensityItem[]>(`/api/reports/bug-density?${periodQuery}`),
+        getJson<TeamPerformanceItem[]>(`/api/reports/team-performance?${periodQuery}`),
         getJson<CriticalIssue[]>(
           `/api/reports/critical-issues?${buildQuery({ ...project, topN: 10 })}`,
         ),
-        getJson<Recommendation[]>(`/api/reports/recommendations${dashboardSuffix}`),
+        getJson<Recommendation[]>(`/api/reports/recommendations?${periodQuery}`),
       ]);
 
     return {
@@ -113,8 +121,8 @@ export const reportsService = {
     };
   },
 
-  async exportCsv(projectId?: string): Promise<{ blob: Blob; fileName: string }> {
-    const query = buildQuery({ format: "csv", projectId });
+  async exportCsv(projectId: string | undefined, days: number): Promise<{ blob: Blob; fileName: string }> {
+    const query = buildQuery({ format: "csv", projectId, days });
     const response = await fetch(`${API_BASE_URL}/api/reports/export?${query}`, {
       method: "POST",
       headers: getAuthHeaders(),

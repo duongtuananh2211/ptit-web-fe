@@ -109,8 +109,13 @@ public sealed class IssuesController(IIssuesService issuesService, ISubtasksServ
         [FromRoute] Guid issueId,
         CancellationToken ct)
     {
-        var subtasks = await issuesService.GetIssueSubtasksAsync(issueId, ct);
-        return Ok(subtasks.ConvertAll(MapSubtaskToResponse));
+        try
+        {
+            var subtasks = await issuesService.GetIssueSubtasksAsync(issueId, ct);
+            return Ok(subtasks.ConvertAll(MapSubtaskToResponse));
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
     /// <summary>
@@ -122,17 +127,22 @@ public sealed class IssuesController(IIssuesService issuesService, ISubtasksServ
         [FromBody] CreateSubtaskRequest request,
         CancellationToken ct)
     {
-        var subtask = await subtasksService.CreateIssueSubtaskAsync(
-            issueId,
-            request.Title,
-            request.Description,
-            request.EstimateHours,
-            request.ToDoHours,
-            request.OwnerUserId,
-            request.DueDate,
-            ct);
+        try
+        {
+            var subtask = await subtasksService.CreateIssueSubtaskAsync(
+                issueId,
+                request.Title,
+                request.Description,
+                request.EstimateHours,
+                request.ToDoHours,
+                request.OwnerUserId,
+                request.DueDate,
+                ct);
 
-        return CreatedAtAction(nameof(GetIssueSubtasks), new { issueId = issueId }, MapSubtaskToResponse(subtask));
+            return CreatedAtAction(nameof(GetIssueSubtasks), new { issueId = issueId }, MapSubtaskToResponse(subtask));
+        }
+        catch (KeyNotFoundException e) { return Problem(e.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (ArgumentException e) { return Problem(e.Message, statusCode: StatusCodes.Status400BadRequest); }
     }
 
     private static IssueResponse MapIssueToResponse(HorusVis.Data.Horusvis.Entities.Issue issue) => new(

@@ -5,10 +5,13 @@ namespace HorusVis.Business.Services;
 
 public sealed class MyTasksService(ITasksService tasksService) : IMyTasksService
 {
-    public async Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default)
+    public async Task<(List<WorkTask> TodoTasks, List<WorkTask> WorkingTasks, List<WorkTask> StuckTasks, List<WorkTask> DoneTasks)> GetMyBoardAsync(Guid currentUserId, CancellationToken ct = default, Guid? sprintId = null)
     {
-        return await tasksService.GetMyBoardAsync(currentUserId, ct);
+        return await tasksService.GetMyBoardAsync(currentUserId, ct, sprintId);
     }
+
+    public Task<IReadOnlyDictionary<Guid, Guid>> GetPrimaryAssigneeIdsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default)
+        => tasksService.GetPrimaryAssigneeIdsAsync(taskIds, ct);
 
     public async Task<WorkTask> CreateTaskAsync(Guid projectId, string title, string? description, string priority, Guid createdByUserId, Guid? featureAreaId = null, decimal? planEstimate = null, DateOnly? startDate = null, DateOnly? dueDate = null, CancellationToken ct = default)
     {
